@@ -2,10 +2,10 @@ import asyncio
 import logging
 import smtplib
 from datetime import datetime
+from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.header import Header
-from typing import List, Optional
+
 import bot.config as config
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,7 @@ def _send_email_sync(torrent_name: str, download_dir: str, size_str: str) -> boo
                     pass
                 server.login(config.SMTP_USER, config.SMTP_PASSWORD)
                 server.sendmail(config.SMTP_USER, recipients, msg.as_string())
-        
+
         logger.info(f"Modern receipt-style email notification successfully sent for torrent: {torrent_name}")
         return True
     except Exception as e:

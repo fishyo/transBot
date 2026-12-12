@@ -1,17 +1,19 @@
 import logging
 import sys
+
 from telegram import BotCommand
-from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler
+from telegram.ext import ApplicationBuilder, CallbackQueryHandler, CommandHandler
+
 import bot.config as config
 from bot.handlers import (
-    start,
-    help_command,
-    status_command,
     dirs_command,
-    manage_command,
-    turtle_command,
     get_conversation_handler,
-    handle_callback_query
+    handle_callback_query,
+    help_command,
+    manage_command,
+    start,
+    status_command,
+    turtle_command,
 )
 from bot.poller import poll_job
 from bot.transmission import TransmissionWrapper
@@ -29,7 +31,7 @@ logger = logging.getLogger(__name__)
 async def on_startup(application):
     """Callback run when the bot starts up."""
     logger.info("Bot starting up...")
-    
+
     # Verify Transmission connection
     transmission = TransmissionWrapper()
     if transmission.test_connection():
@@ -39,7 +41,7 @@ async def on_startup(application):
             "Could not connect to Transmission RPC server. "
             "Please ensure Transmission is running and RPC is enabled."
         )
-        
+
     # Check if ALLOWED_USER_IDS is set
     if not config.ALLOWED_USER_IDS:
         logger.warning(
