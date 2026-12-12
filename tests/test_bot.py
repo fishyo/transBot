@@ -1,14 +1,15 @@
-import pytest
 from datetime import timedelta
+
 from bot.handlers import (
+    DIR_PAGE_SIZE,
+    build_directory_pagination_row,
+    format_eta,
     format_size,
     format_speed,
-    format_eta,
-    validate_new_dir_path,
     get_directory_page_slice,
-    build_directory_pagination_row,
-    DIR_PAGE_SIZE
+    validate_new_dir_path,
 )
+
 
 def test_format_size():
     assert format_size(0) == "0 B"
@@ -135,15 +136,16 @@ def test_is_torrent_completed():
 
 
 def test_email_notifier_disabled():
-    from bot.email_notifier import _send_email_sync
     import bot.config as config
+    from bot.email_notifier import _send_email_sync
     config.ENABLE_EMAIL_NOTIFICATION = False
     assert _send_email_sync("Test.mkv", "/downloads", "1.0 GB") is False
 
 def test_email_notifier_enabled_mock(monkeypatch):
     from unittest.mock import MagicMock
-    from bot.email_notifier import _send_email_sync
+
     import bot.config as config
+    from bot.email_notifier import _send_email_sync
 
     config.ENABLE_EMAIL_NOTIFICATION = True
     config.SMTP_SERVER = "smtp.test.com"
@@ -334,9 +336,10 @@ def test_get_manage_page_slice():
 
 def test_check_user_strict_security():
     import asyncio
-    from bot.handlers import check_user
-    import bot.config as config
     from unittest.mock import AsyncMock, MagicMock
+
+    import bot.config as config
+    from bot.handlers import check_user
 
     async def _async_test():
         called = False

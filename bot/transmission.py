@@ -1,6 +1,8 @@
-import transmission_rpc
 import logging
 from typing import List, Optional, Union
+
+import transmission_rpc
+
 import bot.config as config
 
 logger = logging.getLogger(__name__)
@@ -40,7 +42,7 @@ class TransmissionWrapper:
         client = self.get_client()
         # If download_dir is empty string, convert to None so Transmission uses default
         dir_arg = download_dir if download_dir else None
-        
+
         # transmission-rpc adds torrents via add_torrent method
         # If torrent is bytes, it's a torrent file
         if isinstance(torrent, bytes):
@@ -89,7 +91,7 @@ class TransmissionWrapper:
             session = client.get_session()
             if session.download_dir:
                 dirs.append(session.download_dir)
-            
+
             # 2. Get download dirs from existing torrents
             torrents = client.get_torrents()
             for t in torrents:
@@ -99,7 +101,7 @@ class TransmissionWrapper:
             logger.error(f"Error fetching download directories: {e}")
             if config.DEFAULT_DOWNLOAD_DIR:
                 dirs.append(config.DEFAULT_DOWNLOAD_DIR)
-        
+
         # Deduplicate while preserving order
         seen = set()
         unique_dirs = []
@@ -107,5 +109,5 @@ class TransmissionWrapper:
             if d not in seen:
                 seen.add(d)
                 unique_dirs.append(d)
-        
+
         return unique_dirs

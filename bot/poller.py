@@ -1,11 +1,12 @@
-import asyncio
-import traceback
 import logging
+import traceback
+
 from telegram.ext import ContextTypes
+
 import bot.config as config
-from bot.transmission import TransmissionWrapper
-from bot.storage import Storage
 from bot.email_notifier import send_email_notification_async
+from bot.storage import Storage
+from bot.transmission import TransmissionWrapper
 
 logger = logging.getLogger(__name__)
 
@@ -38,17 +39,17 @@ class CompletionPoller:
             except Exception:
                 # Silently skip if transmission is down or connection fails, to avoid flooding logs
                 return
-            
+
             for t in torrents:
                 if self.is_torrent_completed(t):
                     torrent_hash = t.hashString
-                    
+
                     if not storage.is_torrent_completed_notified(torrent_hash):
                         # If first run since bot start, mark as notified silently to avoid spamming
                         if self.is_first_run:
                             storage.add_completed_torrent(torrent_hash)
                             continue
-                            
+
                         # Send notification to all allowed users
                         size_str = t.format_size() if hasattr(t, 'format_size') else str(t.total_size)
                         msg = (
@@ -57,7 +58,7 @@ class CompletionPoller:
                             f"📁 **Location:** `{t.download_dir}`\n"
                             f"💾 **Size:** {size_str}"
                         )
-                        
+
                         for user_id in config.ALLOWED_USER_IDS:
                             try:
                                 await context.bot.send_message(
@@ -78,7 +79,7 @@ class CompletionPoller:
                                 )
                             except Exception as e:
                                 logger.error(f"Failed to trigger email notification: {e}")
-                                
+
                         # Save in DB
                         storage.add_completed_torrent(torrent_hash)
 
