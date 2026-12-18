@@ -113,8 +113,14 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
                 await show_directory_browser(update, context, query=query)
                 return WAITING_FOR_DIR
 
+    elif data == "nav_toggle_recent":
+        context.user_data["browse_show_recent"] = not context.user_data.get("browse_show_recent", False)
+        await show_directory_browser(update, context, query=query)
+        return WAITING_FOR_DIR
+
     elif data == "clear_recent" or data == "dirset_clear_all":
         storage.clear_recent_dirs()
+        context.user_data.pop("browse_show_recent", None)
         await query.answer("🗑 Recent directory history cleared.", show_alert=True)
         if "pending_torrents" in context.user_data or "pending_torrent" in context.user_data or context.user_data.get("current_browse_path"):
             await show_directory_browser(update, context, query=query)
@@ -153,6 +159,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         context.user_data.pop("current_browse_path", None)
         context.user_data.pop("browse_page", None)
         context.user_data.pop("browse_subdirs", None)
+        context.user_data.pop("browse_show_recent", None)
         await query.edit_message_text("❌ Download canceled.")
         return ConversationHandler.END
 

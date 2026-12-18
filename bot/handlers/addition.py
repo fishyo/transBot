@@ -23,7 +23,7 @@ from .common import (
     transmission,
 )
 from .formatting import (
-    build_directory_pagination_row,
+    build_directory_browser_keyboard,
     extract_torrents_from_text,
     get_directory_page_slice,
     get_subdirs,
@@ -71,42 +71,20 @@ async def show_directory_browser(update: Update, context: ContextTypes.DEFAULT_T
     msg_lines.append("\nSelect a folder below to navigate inside it, or choose one of the options:")
     msg = "\n".join(msg_lines)
 
-    keyboard = []
-
-    # List subdirectories for current page
-    for idx in range(start_idx, end_idx):
-        path = subdirs[idx]
-        name = os.path.basename(path)
-        keyboard.append([InlineKeyboardButton(f"📁 {name}", callback_data=f"nav_sub:{idx}")])
-
-    # Pagination controls
-    pagination_row = build_directory_pagination_row(current_page, total_pages)
-    if pagination_row:
-        keyboard.append(pagination_row)
-
-    # Confirmation and creation buttons
-    confirm_text = f"✅ Download ({pending_count}) to Here" if (has_pending and pending_count > 1) else ("✅ Select for Download" if has_pending else "📌 Set as Default Path")
-    keyboard.append([
-        InlineKeyboardButton(confirm_text, callback_data="nav_confirm")
-    ])
-    keyboard.append([
-        InlineKeyboardButton("🆕 Create Folder Here", callback_data="nav_create_dir")
-    ])
-
-    # Recent Directories section
     recent_dirs = storage.get_recent_dirs()
-    if recent_dirs:
-        for idx, rdir in enumerate(recent_dirs[:5]):
-            rdir_display = rdir if len(rdir) <= 30 else f".../{os.path.basename(rdir)}"
-            keyboard.append([InlineKeyboardButton(f"🕒 {rdir_display}", callback_data=f"nav_recent:{idx}")])
-        keyboard.append([InlineKeyboardButton("🗑 Clear Recent History", callback_data="clear_recent")])
-
-    # Navigation buttons (Back / Cancel)
-    nav_row = []
-    if current_path.strip("/").lower() != "downloads":
-        nav_row.append(InlineKeyboardButton("↩️ Back", callback_data="nav_parent"))
-    nav_row.append(InlineKeyboardButton("❌ Cancel", callback_data="dir_cancel"))
-    keyboard.append(nav_row)
+    show_recent = bool(context.user_data.get("browse_show_recent", False))
+    keyboard = build_directory_browser_keyboard(
+        current_path=current_path,
+        subdirs=subdirs,
+        start_idx=start_idx,
+        end_idx=end_idx,
+        current_page=current_page,
+        total_pages=total_pages,
+        has_pending=has_pending,
+        pending_count=pending_count,
+        recent_dirs=recent_dirs,
+        show_recent=show_recent,
+    )
 
     reply_markup = InlineKeyboardMarkup(keyboard)
 
@@ -195,6 +173,7 @@ async def process_torrent_addition(update: Update, context: ContextTypes.DEFAULT
     context.user_data.pop("current_browse_path", None)
     context.user_data.pop("browse_page", None)
     context.user_data.pop("browse_subdirs", None)
+    context.user_data.pop("browse_show_recent", None)
 
     escaped_dir = html.escape(download_dir)
 
@@ -297,6 +276,7 @@ async def cancel_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE
     context.user_data.pop("current_browse_path", None)
     context.user_data.pop("browse_page", None)
     context.user_data.pop("browse_subdirs", None)
+    context.user_data.pop("browse_show_recent", None)
     await update.message.reply_text("❌ Canceled.", reply_markup=None)
     return ConversationHandler.END
 
