@@ -161,6 +161,113 @@ def build_directory_pagination_row(current_page: int, total_pages: int) -> list:
     return page_nav
 
 
+def pack_buttons(
+    buttons: list[InlineKeyboardButton],
+    max_cols: int = 2,
+    solo_threshold: int = 22,
+) -> list[list[InlineKeyboardButton]]:
+    """Packs inline buttons into compact multi-column rows, keeping long labels solo."""
+    rows: list[list[InlineKeyboardButton]] = []
+    current_row: list[InlineKeyboardButton] = []
+    for btn in buttons:
+        if len(btn.text) > solo_threshold:
+            if current_row:
+                rows.append(current_row)
+                current_row = []
+            rows.append([btn])
+            continue
+        current_row.append(btn)
+        if len(current_row) >= max_cols:
+            rows.append(current_row)
+            current_row = []
+    if current_row:
+        rows.append(current_row)
+    return rows
+
+
+def format_recent_dir_label(path: str, max_len: int = 20) -> str:
+    """Formats a recent directory path concisely by stripping the /downloads/ prefix."""
+    norm = (path or "").replace("\\", "/").rstrip("/") or "/"
+    if norm == "/downloads":
+        rel = "/downloads"
+    elif norm.startswith("/downloads/"):
+        rel = norm[len("/downloads/"):]
+    else:
+        rel = norm
+
+    if len(rel) <= max_len:
+        return rel
+
+    base = os.path.basename(rel)
+    if base and len(base) + 2 <= max_len:
+        return f"…/{base}"
+    return f"…{rel[-(max_len - 1):]}"
+
+
+def build_directory_browser_keyboard(
+    *,
+    current_path: str,
+    subdirs: list[str],
+    start_idx: int,
+    end_idx: int,
+    current_page: int,
+    total_pages: int,
+    has_pending: bool,
+    pending_count: int,
+    recent_dirs: list[str],
+    show_recent: bool = False,
+) -> list[list[InlineKeyboardButton]]:
+    """Builds a compact inline keyboard for the directory browser."""
+    keyboard: list[list[InlineKeyboardButton]] = []
+
+    sub_buttons: list[InlineKeyboardButton] = []
+    for idx in range(start_idx, end_idx):
+        name = os.path.basename(subdirs[idx])
+        display_name = name if len(name) <= 24 else f"{name[:23]}…"
+        sub_buttons.append(InlineKeyboardButton(f"📁 {display_name}", callback_data=f"nav_sub:{idx}"))
+    keyboard.extend(pack_buttons(sub_buttons, max_cols=2, solo_threshold=22))
+
+    pagination_row = build_directory_pagination_row(current_page, total_pages)
+    if pagination_row:
+        keyboard.append(pagination_row)
+
+    confirm_text = (
+        f"✅ Download ({pending_count}) to Here"
+        if (has_pending and pending_count > 1)
+        else ("✅ Select for Download" if has_pending else "📌 Set as Default Path")
+    )
+    keyboard.append([
+        InlineKeyboardButton(confirm_text, callback_data="nav_confirm"),
+        InlineKeyboardButton("🆕 New Folder", callback_data="nav_create_dir"),
+    ])
+
+    if recent_dirs:
+        visible_recent = recent_dirs[:5]
+        toggle_label = (
+            f"🕒 Hide Recent ({len(visible_recent)}) ▴"
+            if show_recent
+            else f"🕒 Recent ({len(visible_recent)}) ▾"
+        )
+        keyboard.append([
+            InlineKeyboardButton(toggle_label, callback_data="nav_toggle_recent"),
+            InlineKeyboardButton("🗑 Clear", callback_data="clear_recent"),
+        ])
+        if show_recent:
+            recent_buttons = [
+                InlineKeyboardButton(f"🕒 {format_recent_dir_label(rdir)}", callback_data=f"nav_recent:{idx}")
+                for idx, rdir in enumerate(visible_recent)
+            ]
+            keyboard.extend(pack_buttons(recent_buttons, max_cols=2, solo_threshold=22))
+
+    nav_row: list[InlineKeyboardButton] = []
+    if current_path.strip("/").lower() != "downloads":
+        nav_row.append(InlineKeyboardButton("↩️ Back", callback_data="nav_parent"))
+    nav_row.append(InlineKeyboardButton("❌ Cancel", callback_data="dir_cancel"))
+    keyboard.append(nav_row)
+
+    return keyboard
+
+
 def validate_new_dir_path(current_path: str, folder_name: str) -> tuple[bool, str]:
     """
     Validates and constructs the new directory path.

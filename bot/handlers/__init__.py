@@ -29,10 +29,12 @@ from .common import (
     transmission,
 )
 from .formatting import (
+    build_directory_browser_keyboard,
     build_directory_pagination_row,
     extract_torrents_from_text,
     filter_manage_torrents,
     format_eta,
+    format_recent_dir_label,
     format_size,
     format_speed,
     get_directory_page_slice,
@@ -40,6 +42,7 @@ from .formatting import (
     get_manage_page_slice,
     get_progress_bar,
     get_subdirs,
+    pack_buttons,
     validate_new_dir_path,
 )
 from .manage import (
@@ -55,6 +58,7 @@ __all__ = [
     "WAITING_FOR_DIR",
     "WAITING_FOR_NEW_DIR_NAME",
     "WAITING_FOR_RENAME",
+    "build_directory_browser_keyboard",
     "build_directory_pagination_row",
     "cancel_conversation",
     "check_user",
@@ -67,6 +71,7 @@ __all__ = [
     "extract_torrents_from_text",
     "filter_manage_torrents",
     "format_eta",
+    "format_recent_dir_label",
     "format_size",
     "format_speed",
     "get_conversation_handler",
@@ -82,6 +87,7 @@ __all__ = [
     "help_command",
     "logger",
     "manage_command",
+    "pack_buttons",
     "process_torrent_addition",
     "show_directory_browser",
     "start",

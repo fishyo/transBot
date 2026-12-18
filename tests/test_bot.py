@@ -381,6 +381,125 @@ def test_check_user_strict_security():
     asyncio.run(_async_test())
 
 
+def test_pack_buttons_and_recent_label():
+    from telegram import InlineKeyboardButton
+
+    from bot.handlers import format_recent_dir_label, pack_buttons
+
+    buttons = [
+        InlineKeyboardButton("📁 complete", callback_data="nav_sub:0"),
+        InlineKeyboardButton("📁 immich-library", callback_data="nav_sub:1"),
+        InlineKeyboardButton("📁 very-long-directory-name-exceeding-threshold", callback_data="nav_sub:2"),
+        InlineKeyboardButton("📁 movie", callback_data="nav_sub:3"),
+        InlineKeyboardButton("📁 tv", callback_data="nav_sub:4"),
+    ]
+    rows = pack_buttons(buttons, max_cols=2, solo_threshold=22)
+    assert len(rows) == 3
+    assert [b.callback_data for b in rows[0]] == ["nav_sub:0", "nav_sub:1"]
+    assert [b.callback_data for b in rows[1]] == ["nav_sub:2"]
+    assert [b.callback_data for b in rows[2]] == ["nav_sub:3", "nav_sub:4"]
+
+    assert format_recent_dir_label("/downloads") == "/downloads"
+    assert format_recent_dir_label("/downloads/tv/silo") == "tv/silo"
+    assert format_recent_dir_label("/downloads/very/deep/nested/folder_name_here", max_len=20) == "…/folder_name_here"
+
+
+def test_build_directory_browser_keyboard_compact_and_expanded():
+    from bot.handlers import build_directory_browser_keyboard
+
+    subdirs = [
+        "/downloads/complete",
+        "/downloads/immich-library",
+        "/downloads/incomplete",
+        "/downloads/movie",
+        "/downloads/tv",
+    ]
+    recent = [
+        "/downloads/movie",
+        "/downloads/tv/12 12 12",
+        "/downloads/tv/tantara",
+        "/downloads/tv/lucky",
+        "/downloads/tv/silo",
+    ]
+
+    # Default collapsed recent: 14 rows -> 6 rows
+    rows_collapsed = build_directory_browser_keyboard(
+        current_path="/downloads",
+        subdirs=subdirs,
+        start_idx=0,
+        end_idx=5,
+        current_page=0,
+        total_pages=1,
+        has_pending=True,
+        pending_count=9,
+        recent_dirs=recent,
+        show_recent=False,
+    )
+    assert len(rows_collapsed) == 6
+    assert [b.callback_data for b in rows_collapsed[0]] == ["nav_sub:0", "nav_sub:1"]
+    assert [b.callback_data for b in rows_collapsed[1]] == ["nav_sub:2", "nav_sub:3"]
+    assert [b.callback_data for b in rows_collapsed[2]] == ["nav_sub:4"]
+    assert [b.callback_data for b in rows_collapsed[3]] == ["nav_confirm", "nav_create_dir"]
+    assert rows_collapsed[3][0].text == "✅ Download (9) to Here"
+    assert [b.callback_data for b in rows_collapsed[4]] == ["nav_toggle_recent", "clear_recent"]
+    assert [b.callback_data for b in rows_collapsed[5]] == ["dir_cancel"]
+
+    # Expanded recent + pagination + non-root Back button
+    rows_expanded = build_directory_browser_keyboard(
+        current_path="/downloads/tv",
+        subdirs=subdirs,
+        start_idx=0,
+        end_idx=5,
+        current_page=1,
+        total_pages=3,
+        has_pending=False,
+        pending_count=0,
+        recent_dirs=recent,
+        show_recent=True,
+    )
+    flat_callbacks = [btn.callback_data for row in rows_expanded for btn in row]
+    assert "nav_page:0" in flat_callbacks
+    assert "nav_page:2" in flat_callbacks
+    assert "nav_recent:0" in flat_callbacks
+    assert "nav_recent:4" in flat_callbacks
+    assert "nav_parent" in flat_callbacks
+    assert "dir_cancel" in flat_callbacks
+    assert len(rows_expanded) == 10  # 3 subdirs + 1 page + 1 action + 1 toggle/clear + 3 recent + 1 back/cancel
+
+
+def test_toggle_and_clear_recent_callbacks():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    import bot.config as config
+    from bot.handlers import WAITING_FOR_DIR, handle_callback_query
+
+    async def _async_test():
+        config.ALLOWED_USER_IDS = [12345]
+        mock_update = MagicMock()
+        mock_update.effective_user.id = 12345
+        query = AsyncMock()
+        mock_update.callback_query = query
+        mock_context = MagicMock()
+        mock_context.user_data = {"current_browse_path": "/downloads", "browse_show_recent": False}
+
+        with patch("bot.handlers.callbacks.show_directory_browser", new_callable=AsyncMock) as mock_show:
+            query.data = "nav_toggle_recent"
+            state = await handle_callback_query(mock_update, mock_context)
+            assert state == WAITING_FOR_DIR
+            assert mock_context.user_data["browse_show_recent"] is True
+            mock_show.assert_awaited_once()
+
+            query.data = "clear_recent"
+            with patch("bot.handlers.callbacks.storage.clear_recent_dirs") as mock_clear:
+                state2 = await handle_callback_query(mock_update, mock_context)
+                assert state2 == WAITING_FOR_DIR
+                mock_clear.assert_called_once()
+                assert "browse_show_recent" not in mock_context.user_data
+
+    asyncio.run(_async_test())
+
+
 
 
 
