@@ -12,6 +12,8 @@ from telegram.ext import (
     filters,
 )
 
+import bot.config as config
+
 from .common import (
     DIR_PAGE_SIZE,
     WAITING_FOR_DIR,
@@ -34,7 +36,9 @@ from .manage import handle_rename_input
 
 async def show_directory_browser(update: Update, context: ContextTypes.DEFAULT_TYPE, query=None):
     """Renders the directory browser inline keyboard with pagination."""
-    current_path = context.user_data.get("current_browse_path", "/downloads")
+    root = config.DOWNLOAD_ROOT.resolve()
+    resolved_current = config.resolve_under_download_root(context.user_data.get("current_browse_path"), root=root)
+    current_path = (resolved_current or root).as_posix()
 
     # Get subdirectories
     subdirs = get_subdirs(current_path)
@@ -132,8 +136,8 @@ async def handle_torrent_input(update: Update, context: ContextTypes.DEFAULT_TYP
     context.user_data["pending_torrents"] = torrents
     context.user_data["pending_filename"] = file_name
 
-    # Initialize the browse path to /downloads and page to 0
-    context.user_data["current_browse_path"] = "/downloads"
+    # Initialize the browse path to DOWNLOAD_ROOT and page to 0
+    context.user_data["current_browse_path"] = config.DOWNLOAD_ROOT.resolve().as_posix()
     context.user_data["browse_page"] = 0
 
     # Start directory browsing
@@ -229,7 +233,7 @@ async def process_torrent_addition(update: Update, context: ContextTypes.DEFAULT
 async def handle_new_dir_name(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Receives folder name, creates it on host (via container mount), and adds the torrent."""
     folder_name = update.message.text.strip()
-    current_path = context.user_data.get("current_browse_path", "/downloads")
+    current_path = context.user_data.get("current_browse_path", config.DOWNLOAD_ROOT.resolve().as_posix())
 
     is_valid, new_dir_path = validate_new_dir_path(current_path, folder_name)
     if not is_valid:
@@ -237,7 +241,7 @@ async def handle_new_dir_name(update: Update, context: ContextTypes.DEFAULT_TYPE
         return WAITING_FOR_NEW_DIR_NAME
 
     try:
-        # Create directory on the host (since host drive is mounted to /downloads)
+        # Create directory on the host (since host drive is mounted to DOWNLOAD_ROOT)
         os.makedirs(new_dir_path, exist_ok=True)
 
         has_pending = ("pending_torrents" in context.user_data and len(context.user_data["pending_torrents"]) > 0) or ("pending_torrent" in context.user_data)

@@ -4,6 +4,8 @@ import os
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
+import bot.config as config
+
 from .common import WAITING_FOR_DIR, check_user, logger, storage, transmission
 from .formatting import (
     format_speed,
@@ -188,8 +190,8 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 @check_user
 async def dirs_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Displays recently used and default download directories with interactive options."""
-    # Initialize browse path to /downloads
-    context.user_data["current_browse_path"] = "/downloads"
+    # Initialize browse path to DOWNLOAD_ROOT
+    context.user_data["current_browse_path"] = config.DOWNLOAD_ROOT.resolve().as_posix()
     context.user_data["browse_page"] = 0
     # Ensure there's no pending torrent (since we started from /dirs)
     context.user_data.pop("pending_torrents", None)

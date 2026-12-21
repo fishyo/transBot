@@ -5,6 +5,8 @@ import shutil
 
 from telegram import InlineKeyboardButton
 
+import bot.config as config
+
 from .common import DIR_PAGE_SIZE, MANAGE_PAGE_SIZE, logger, transmission
 
 
@@ -186,14 +188,13 @@ def pack_buttons(
 
 
 def format_recent_dir_label(path: str, max_len: int = 20) -> str:
-    """Formats a recent directory path concisely by stripping the /downloads/ prefix."""
-    norm = (path or "").replace("\\", "/").rstrip("/") or "/"
-    if norm == "/downloads":
-        rel = "/downloads"
-    elif norm.startswith("/downloads/"):
-        rel = norm[len("/downloads/"):]
+    """Formats a recent directory path concisely by stripping the DOWNLOAD_ROOT prefix."""
+    root = config.DOWNLOAD_ROOT.resolve()
+    resolved = config.resolve_under_download_root(path, root=root)
+    if resolved is not None:
+        rel = root.as_posix() if resolved == root else resolved.relative_to(root).as_posix()
     else:
-        rel = norm
+        rel = (path or "").replace("\\", "/").rstrip("/") or "/"
 
     if len(rel) <= max_len:
         return rel
@@ -259,8 +260,10 @@ def build_directory_browser_keyboard(
             ]
             keyboard.extend(pack_buttons(recent_buttons, max_cols=2, solo_threshold=22))
 
+    root = config.DOWNLOAD_ROOT.resolve()
+    resolved_current = config.resolve_under_download_root(current_path, root=root)
     nav_row: list[InlineKeyboardButton] = []
-    if current_path.strip("/").lower() != "downloads":
+    if resolved_current is not None and resolved_current != root:
         nav_row.append(InlineKeyboardButton("↩️ Back", callback_data="nav_parent"))
     nav_row.append(InlineKeyboardButton("❌ Cancel", callback_data="dir_cancel"))
     keyboard.append(nav_row)
@@ -281,27 +284,20 @@ def validate_new_dir_path(current_path: str, folder_name: str) -> tuple[bool, st
     if not sanitized_name:
         return False, ""
 
-    # Path traversal check: ensure current_path itself starts with /downloads
-    current_path = os.path.normpath(current_path).replace("\\", "/")
-    if not current_path.startswith("/downloads"):
-        current_path = "/downloads"
+    root = config.DOWNLOAD_ROOT.resolve()
+    base_dir = config.resolve_under_download_root(current_path, root=root)
+    if base_dir is None:
+        base_dir = root
 
-    new_dir_path = os.path.normpath(os.path.join(current_path, sanitized_name)).replace("\\", "/")
-
-    # Ensure the new path is strictly a subfolder of current_path and still starts with /downloads
-    try:
-        common_path = os.path.commonpath([current_path, new_dir_path]).replace("\\", "/")
-    except ValueError:
-        common_path = ""
-
-    if common_path != current_path or new_dir_path == current_path or not new_dir_path.startswith("/downloads"):
+    candidate = config.resolve_under_download_root(base_dir / sanitized_name, root=root)
+    if candidate is None or candidate == base_dir or candidate.parent != base_dir:
         return False, ""
 
-    return True, new_dir_path
+    return True, candidate.as_posix()
 
 
 def get_disk_space_info():
-    """Reads OMV host /downloads directory disk usage and alt speed (turtle) status."""
+    """Reads OMV host DOWNLOAD_ROOT directory disk usage and alt speed (turtle) status."""
     try:
         # Check alternative speeds status (Turtle Mode)
         client = transmission.get_client()
@@ -309,7 +305,7 @@ def get_disk_space_info():
         turtle_status = "ON 🐢" if session.alt_speed_enabled else "OFF ⚡"
 
         # Read mounted downloads directory usage
-        total, used, free = shutil.disk_usage("/downloads")
+        total, used, free = shutil.disk_usage(config.DOWNLOAD_ROOT)
         total_gb = total / (1024 ** 3)
         free_gb = free / (1024 ** 3)
         used_gb = used / (1024 ** 3)

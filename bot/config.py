@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -29,7 +30,35 @@ TRANSMISSION_USER = os.getenv("TRANSMISSION_USER", "") or None
 TRANSMISSION_PASSWORD = os.getenv("TRANSMISSION_PASSWORD", "") or None
 TRANSMISSION_PATH = os.getenv("TRANSMISSION_PATH", "/transmission/rpc")
 
-DEFAULT_DOWNLOAD_DIR = os.getenv("DEFAULT_DOWNLOAD_DIR", "") or None
+DEFAULT_DOWNLOAD_DIR = os.getenv("DEFAULT_DOWNLOAD_DIR", "").strip() or None
+DOWNLOAD_ROOT = Path(DEFAULT_DOWNLOAD_DIR or "/downloads").resolve()
+
+
+def resolve_under_download_root(
+    path: str | os.PathLike[str] | None,
+    *,
+    root: Path | None = None,
+) -> Path | None:
+    """Resolve path and verify it stays within DOWNLOAD_ROOT; return None otherwise."""
+    if path is None:
+        return None
+    raw = os.fspath(path)
+    if isinstance(raw, bytes):
+        raw = raw.decode()
+    normalized = raw.strip().replace("\\", "/")
+    if not normalized:
+        return None
+    base = (root if root is not None else DOWNLOAD_ROOT).resolve()
+    candidate_path = Path(normalized)
+    if not candidate_path.is_absolute():
+        return None
+    try:
+        resolved = candidate_path.resolve()
+    except (OSError, ValueError):
+        return None
+    if not resolved.is_relative_to(base):
+        return None
+    return resolved
 try:
     POLL_INTERVAL = int(os.getenv("POLL_INTERVAL", "10"))
 except ValueError:

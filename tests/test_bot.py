@@ -1,4 +1,6 @@
+import ast
 from datetime import timedelta
+from pathlib import Path
 
 from bot.handlers import (
     DIR_PAGE_SIZE,
@@ -498,6 +500,141 @@ def test_toggle_and_clear_recent_callbacks():
                 assert "browse_show_recent" not in mock_context.user_data
 
     asyncio.run(_async_test())
+
+
+def test_path_traversal_prefix_and_parent_escape_blocked():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    import bot.config as config
+    from bot.handlers import WAITING_FOR_DIR, format_recent_dir_label, handle_callback_query
+
+    assert validate_new_dir_path("/downloads_other", "movies") == (True, "/downloads/movies")
+    assert validate_new_dir_path("/downloads/../etc", "movies") == (True, "/downloads/movies")
+    assert format_recent_dir_label("/downloads/../etc") == "/downloads/../etc"
+
+    async def _async_test():
+        config.ALLOWED_USER_IDS = [12345]
+        mock_update = MagicMock()
+        mock_update.effective_user.id = 12345
+        query = AsyncMock()
+        query.data = "nav_parent"
+        mock_update.callback_query = query
+        mock_context = MagicMock()
+
+        with patch("bot.handlers.callbacks.show_directory_browser", new_callable=AsyncMock):
+            for bad_path in ("/downloads_other/sub", "/downloads/../etc", "/etc/my_downloads/sub"):
+                mock_context.user_data = {"current_browse_path": bad_path, "browse_page": 2}
+                state = await handle_callback_query(mock_update, mock_context)
+                assert state == WAITING_FOR_DIR
+                assert mock_context.user_data["current_browse_path"] == "/downloads"
+
+            mock_context.user_data = {"current_browse_path": "/downloads/tv/silo", "browse_page": 1}
+            state = await handle_callback_query(mock_update, mock_context)
+            assert state == WAITING_FOR_DIR
+            assert mock_context.user_data["current_browse_path"] == "/downloads/tv"
+
+            mock_context.user_data = {"current_browse_path": "/downloads", "browse_page": 1}
+            state = await handle_callback_query(mock_update, mock_context)
+            assert state == WAITING_FOR_DIR
+            assert mock_context.user_data["current_browse_path"] == "/downloads"
+
+    asyncio.run(_async_test())
+
+
+def test_no_hardcoded_downloads_literal_in_handlers():
+    repo_root = Path(__file__).resolve().parent.parent
+    handlers_dir = repo_root / "bot" / "handlers"
+    violations = []
+
+    for py_file in sorted(handlers_dir.rglob("*.py")):
+        source = py_file.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and "/downloads" in node.value.lower():
+                rel = py_file.relative_to(repo_root).as_posix()
+                violations.append(f"{rel}:{node.lineno}: {node.value!r}")
+
+    assert not violations, (
+        "Hardcoded '/downloads' literal found in bot/handlers/; "
+        "use bot.config.DOWNLOAD_ROOT and bot.config.resolve_under_download_root instead:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_resolve_under_download_root(tmp_path, monkeypatch):
+    import bot.config as config
+    from bot.handlers import build_directory_browser_keyboard, format_recent_dir_label
+
+    assert config.resolve_under_download_root("/downloads") == Path("/downloads").resolve()
+    assert config.resolve_under_download_root("/downloads/") == Path("/downloads").resolve()
+    assert config.resolve_under_download_root("/downloads/tv/silo") == Path("/downloads/tv/silo").resolve()
+    assert config.resolve_under_download_root("/downloads/tv/..") == Path("/downloads").resolve()
+
+    for rejected in (
+        "/downloads_other",
+        "/downloads_other/movies",
+        "/downloads/../etc",
+        "/downloads/tv/../../etc",
+        "/etc",
+        "/",
+        "",
+        None,
+        "downloads/tv",
+        "/downloads/\x00bad",
+    ):
+        assert config.resolve_under_download_root(rejected) is None, rejected
+
+    custom_root = tmp_path / "dl"
+    sibling_prefix = tmp_path / "dl_other"
+    outside = tmp_path / "outside"
+    custom_root.mkdir()
+    sibling_prefix.mkdir()
+    outside.mkdir()
+    symlink_escape = custom_root / "escape"
+    symlink_escape.symlink_to(outside)
+
+    monkeypatch.setattr(config, "DOWNLOAD_ROOT", custom_root)
+
+    assert config.resolve_under_download_root(custom_root) == custom_root.resolve()
+    assert config.resolve_under_download_root(custom_root / "movies") == (custom_root / "movies").resolve()
+    assert config.resolve_under_download_root(sibling_prefix) is None
+    assert config.resolve_under_download_root(custom_root / ".." / "etc") is None
+    assert config.resolve_under_download_root(symlink_escape) is None
+
+    assert validate_new_dir_path(str(custom_root), "movies") == (True, (custom_root / "movies").resolve().as_posix())
+    assert validate_new_dir_path(str(sibling_prefix), "movies") == (True, (custom_root / "movies").resolve().as_posix())
+    assert validate_new_dir_path(str(custom_root), "escape") == (False, "")
+
+    assert format_recent_dir_label(str(custom_root)) == f"…/{custom_root.name}"
+    assert format_recent_dir_label(str(custom_root), max_len=len(custom_root.resolve().as_posix())) == custom_root.resolve().as_posix()
+    assert format_recent_dir_label(str(custom_root / "tv" / "silo")) == "tv/silo"
+
+    root_kb = build_directory_browser_keyboard(
+        current_path=str(custom_root),
+        subdirs=[],
+        start_idx=0,
+        end_idx=0,
+        current_page=0,
+        total_pages=1,
+        has_pending=False,
+        pending_count=0,
+        recent_dirs=[],
+    )
+    assert "nav_parent" not in [b.callback_data for row in root_kb for b in row]
+
+    child_kb = build_directory_browser_keyboard(
+        current_path=str(custom_root / "tv"),
+        subdirs=[],
+        start_idx=0,
+        end_idx=0,
+        current_page=0,
+        total_pages=1,
+        has_pending=False,
+        pending_count=0,
+        recent_dirs=[],
+    )
+    assert "nav_parent" in [b.callback_data for row in child_kb for b in row]
 
 
 

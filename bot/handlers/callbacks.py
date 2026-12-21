@@ -1,8 +1,9 @@
 import html
-import os
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes, ConversationHandler
+
+import bot.config as config
 
 from .addition import process_torrent_addition, show_directory_browser
 from .commands import display_dirs, display_status
@@ -40,9 +41,11 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         idx = int(data.split(":")[1])
         subdirs = context.user_data.get("browse_subdirs", [])
         if 0 <= idx < len(subdirs):
-            context.user_data["current_browse_path"] = subdirs[idx]
-            context.user_data["browse_page"] = 0
-            await show_directory_browser(update, context, query=query)
+            target = config.resolve_under_download_root(subdirs[idx])
+            if target is not None:
+                context.user_data["current_browse_path"] = target.as_posix()
+                context.user_data["browse_page"] = 0
+                await show_directory_browser(update, context, query=query)
         return WAITING_FOR_DIR
 
     elif data.startswith("nav_page:"):
@@ -64,19 +67,23 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         return WAITING_FOR_DIR
 
     elif data == "nav_parent":
-        current_path = context.user_data.get("current_browse_path", "/downloads")
-        parent_path = os.path.dirname(current_path).replace("\\", "/")
-        # Prevent escaping /downloads for safety
-        if "downloads" in parent_path.lower() or parent_path == "/downloads" or parent_path == "/":
-            if parent_path == "/":
-                parent_path = "/downloads"
-            context.user_data["current_browse_path"] = parent_path
-            context.user_data["browse_page"] = 0
-            await show_directory_browser(update, context, query=query)
+        root = config.DOWNLOAD_ROOT.resolve()
+        current_raw = context.user_data.get("current_browse_path", root.as_posix())
+        current_resolved = config.resolve_under_download_root(current_raw, root=root)
+        if current_resolved is None:
+            target_path = root
+        else:
+            parent_resolved = config.resolve_under_download_root(current_resolved.parent, root=root)
+            target_path = parent_resolved if parent_resolved is not None else root
+        context.user_data["current_browse_path"] = target_path.as_posix()
+        context.user_data["browse_page"] = 0
+        await show_directory_browser(update, context, query=query)
         return WAITING_FOR_DIR
 
     elif data == "nav_confirm":
-        selected_dir = context.user_data.get("current_browse_path", "/downloads")
+        root = config.DOWNLOAD_ROOT.resolve()
+        selected_resolved = config.resolve_under_download_root(context.user_data.get("current_browse_path"), root=root)
+        selected_dir = (selected_resolved or root).as_posix()
         has_pending = ("pending_torrents" in context.user_data and len(context.user_data["pending_torrents"]) > 0) or ("pending_torrent" in context.user_data)
         if has_pending:
             pending_count = len(context.user_data.get("pending_torrents", [])) or 1
@@ -129,7 +136,9 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         return WAITING_FOR_DIR
 
     elif data == "nav_create_dir":
-        current_path = context.user_data.get("current_browse_path", "/downloads")
+        root = config.DOWNLOAD_ROOT.resolve()
+        current_resolved = config.resolve_under_download_root(context.user_data.get("current_browse_path"), root=root)
+        current_path = (current_resolved or root).as_posix()
         await query.edit_message_text(
             f"📁 **Create Folder inside** `{current_path}`\n\n"
             f"Please type and send the name of the new folder.\n"
@@ -313,7 +322,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             await display_manage_list(update, context, is_callback=True)
 
     elif data == "nav_start":
-        context.user_data["current_browse_path"] = "/downloads"
+        context.user_data["current_browse_path"] = config.DOWNLOAD_ROOT.resolve().as_posix()
         context.user_data["browse_page"] = 0
         context.user_data.pop("pending_torrents", None)
         context.user_data.pop("pending_torrent", None)  # Ensure not adding torrent
